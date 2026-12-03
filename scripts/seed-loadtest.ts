@@ -60,7 +60,7 @@ async function main(): Promise<void> {
   const user = await prisma.user.upsert({
     where: { email: LOADTEST_USER_EMAIL },
     update: {},
-    create: { email: LOADTEST_USER_EMAIL, passwordHash, emailVerifiedAt: new Date() },
+    create: { email: LOADTEST_USER_EMAIL, passwordHash, emailVerifiedAt: new Date(), termsAcceptedAt: new Date() },
     select: { id: true },
   })
 
