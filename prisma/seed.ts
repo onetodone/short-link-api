@@ -31,7 +31,7 @@ async function main(): Promise<void> {
   const user = await prisma.user.upsert({
     where: { email: DEMO_USER_EMAIL },
     update: {},
-    create: { email: DEMO_USER_EMAIL, passwordHash, emailVerifiedAt: new Date() },
+    create: { email: DEMO_USER_EMAIL, passwordHash, emailVerifiedAt: new Date(), termsAcceptedAt: new Date() },
   })
 
   for (const entry of DEMO_URLS) {
