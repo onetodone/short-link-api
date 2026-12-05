@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process'
  * Assumes the app is already listening on BASE_URL. Walks the critical path:
  * liveness, readiness (Postgres + Redis), the reported version, the public config, register, the
  * guarded create endpoint, email verification, a refused destination, the redirect (cache miss then
- * hit), a bot that is redirected but not counted as a click, an unknown-code 404, the Prometheus
+ * hit), a bot that is redirected but not counted as a click, an unknown code sent to the link-not-found page, the Prometheus
  * /metrics counters, the refresh-session lifecycle (rotate, a racing tab converges, logout
  * revokes), a password reset, the moderation commands (a disabled link lands on the front's notice
  * page, a suspended account can't sign in), and account management (change the password, change the
@@ -134,6 +134,11 @@ async function main(): Promise<void> {
   console.log(`Smoke test -> ${BASE_URL} (API prefix /${API_PREFIX})`)
 
   await waitForBoot()
+
+  // The site root sends visitors to the front; its address is where the notice pages live.
+  const homeRes = await fetch(`${BASE_URL}/`, { redirect: 'manual' })
+  const appUrl = homeRes.headers.get('location') ?? ''
+  assert(homeRes.status === 302 && appUrl !== '', `GET / -> 302 to the front (got ${homeRes.status} ${appUrl})`)
 
   // Readiness — Postgres and Redis must both be reachable.
   {
@@ -341,10 +346,13 @@ async function main(): Promise<void> {
     assert(clicks === 2, `GET /${API_PREFIX}/urls reports 2 clicks, the bot excluded (got ${clicks})`)
   }
 
-  // Unknown code -> 404.
+  // Unknown code -> 302 to the link-not-found page.
   {
     const res = await fetch(`${BASE_URL}/definitelyNotARealCode`, { redirect: 'manual' })
-    assert(res.status === 404, `GET /<unknown code> -> 404 (got ${res.status})`)
+    assert(
+      res.status === 302 && res.headers.get('location') === `${appUrl}/link-not-found`,
+      `GET /<unknown code> -> 302 ${appUrl}/link-not-found (got ${res.status} ${res.headers.get('location')})`,
+    )
   }
 
   // /metrics exposes the Prometheus counters.
@@ -356,6 +364,7 @@ async function main(): Promise<void> {
       'urls_created_total',
       'http_redirects_total',
       'http_redirects_bot_total',
+      'http_redirects_not_found_total',
       'cache_hits_total',
       'cache_misses_total',
     ]) {
@@ -435,10 +444,6 @@ async function main(): Promise<void> {
   // Moderation through the operator commands: a disabled link lands on the front's notice page, and
   // a suspended account can't sign in until the suspension is lifted.
   {
-    const homeRes = await fetch(`${BASE_URL}/`, { redirect: 'manual' })
-    const appUrl = homeRes.headers.get('location') ?? ''
-    assert(homeRes.status === 302 && appUrl !== '', `GET / -> 302 to the front (got ${homeRes.status} ${appUrl})`)
-
     moderate('link:disable', shortCode)
     const disabledRes = await fetch(`${BASE_URL}/${shortCode}`, {
       redirect: 'manual',
@@ -515,8 +520,8 @@ async function main(): Promise<void> {
 
     const redirectRes = await fetch(`${BASE_URL}/${shortCode}`, { redirect: 'manual' })
     assert(
-      redirectRes.status === 404,
-      `GET /${shortCode} after the account is deleted -> 404 (got ${redirectRes.status})`,
+      redirectRes.status === 302 && redirectRes.headers.get('location') === `${appUrl}/link-not-found`,
+      `GET /${shortCode} after the account is deleted -> 302 ${appUrl}/link-not-found (got ${redirectRes.status})`,
     )
 
     const loginRes = await fetch(apiUrl('auth/login'), {

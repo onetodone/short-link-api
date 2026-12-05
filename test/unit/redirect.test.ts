@@ -1,3 +1,4 @@
+import { NotFoundException } from '@nestjs/common'
 import type { ConfigService } from '@nestjs/config'
 import type { FastifyReply, FastifyRequest } from 'fastify'
 import { describe, expect, it, vi } from 'vitest'
@@ -49,8 +50,10 @@ describe('isHumanClick', () => {
 })
 
 describe('RedirectController', () => {
-  function controller(redirectStatus: number, resolved = 'https://example.com/target') {
-    const urls = { resolve: vi.fn().mockResolvedValue(resolved) }
+  function controller(redirectStatus: number, resolved: string | Error = 'https://example.com/target') {
+    const urls = {
+      resolve: resolved instanceof Error ? vi.fn().mockRejectedValue(resolved) : vi.fn().mockResolvedValue(resolved),
+    }
     const clicks = { increment: vi.fn() }
     const destinationChecks = { schedule: vi.fn() }
     const config = { get: () => redirectStatus, getOrThrow: () => 'https://app.test' }
@@ -63,9 +66,9 @@ describe('RedirectController', () => {
     )
     const reply = { header: vi.fn() }
     const request = { method: 'GET', headers: { 'user-agent': CHROME } }
-    const redirect = () =>
-      instance.redirect('abc1234', request as unknown as FastifyRequest, reply as unknown as FastifyReply)
-    return { instance, redirect, reply, clicks, destinationChecks }
+    const redirect = (shortCode = 'abc1234') =>
+      instance.redirect(shortCode, request as unknown as FastifyRequest, reply as unknown as FastifyReply)
+    return { instance, redirect, reply, urls, clicks, destinationChecks }
   }
 
   it('sends a 302 that browsers must not reuse', async () => {
@@ -98,6 +101,25 @@ describe('RedirectController', () => {
     const { redirect, destinationChecks } = controller(302, LINK_DISABLED)
     await redirect()
     expect(destinationChecks.schedule).not.toHaveBeenCalled()
+  })
+
+  it('sends an unknown code to the front page that explains it, whatever the redirect status', async () => {
+    const { redirect, reply, clicks, destinationChecks } = controller(301, new NotFoundException())
+    await expect(redirect()).resolves.toEqual({ url: 'https://app.test/link-not-found', statusCode: 302 })
+    expect(reply.header).toHaveBeenCalledWith('Cache-Control', 'private, max-age=0')
+    expect(clicks.increment).not.toHaveBeenCalled()
+    expect(destinationChecks.schedule).not.toHaveBeenCalled()
+  })
+
+  it('sends a malformed code to the link-not-found page without a lookup', async () => {
+    const { redirect, urls } = controller(302)
+    await expect(redirect('has-dash')).resolves.toEqual({ url: 'https://app.test/link-not-found', statusCode: 302 })
+    expect(urls.resolve).not.toHaveBeenCalled()
+  })
+
+  it('lets other lookup failures through', async () => {
+    const failure = new Error('database down')
+    await expect(controller(302, failure).redirect()).rejects.toBe(failure)
   })
 
   it('sends the site root to the front', () => {

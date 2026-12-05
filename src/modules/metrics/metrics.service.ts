@@ -15,6 +15,10 @@ const COUNTERS: readonly CounterMeta[] = [
     name: 'http_redirects_disabled_total',
     help: 'Requests for disabled links, sent to the link-disabled page and not counted as clicks',
   },
+  {
+    name: 'http_redirects_not_found_total',
+    help: 'Requests for unknown or malformed short codes, sent to the link-not-found page',
+  },
   { name: 'clicks_flushed_total', help: 'Buffered clicks reconciled into Postgres by the flush cycle' },
   { name: 'clicks_flush_errors_total', help: 'Click-buffer flush cycles that failed and were re-buffered' },
   { name: 'safe_browsing_lookups_total', help: 'Destinations looked up in Google Safe Browsing' },

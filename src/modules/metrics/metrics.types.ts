@@ -5,6 +5,7 @@ export type CounterName =
   | 'http_redirects_total'
   | 'http_redirects_bot_total'
   | 'http_redirects_disabled_total'
+  | 'http_redirects_not_found_total'
   | 'clicks_flushed_total'
   | 'clicks_flush_errors_total'
   | 'safe_browsing_lookups_total'

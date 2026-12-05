@@ -10,6 +10,8 @@ import { isHumanClick } from '@/modules/urls/human-click.util'
 import { SHORT_CODE_PATTERN } from '@/modules/urls/short-code.util'
 import { LINK_DISABLED, UrlsService } from '@/modules/urls/urls.service'
 
+const LINK_NOT_FOUND = Symbol('link-not-found')
+
 interface RedirectTarget {
   url: string
   statusCode: number
@@ -21,6 +23,7 @@ export class RedirectController {
   private readonly statusCode: number
   private readonly appUrl: string
   private readonly disabledUrl: string
+  private readonly notFoundUrl: string
 
   constructor(
     private readonly urls: UrlsService,
@@ -32,6 +35,7 @@ export class RedirectController {
     this.statusCode = config.get<number>('shortener.redirectStatus', 302)
     this.appUrl = config.getOrThrow<string>('app.appUrl')
     this.disabledUrl = `${this.appUrl}/link-disabled`
+    this.notFoundUrl = `${this.appUrl}/link-not-found`
   }
 
   @Get()
@@ -47,11 +51,13 @@ export class RedirectController {
     @Req() request: FastifyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<RedirectTarget> {
-    if (!SHORT_CODE_PATTERN.test(shortCode)) {
-      throw new NotFoundException('Short code not found')
-    }
+    const url = SHORT_CODE_PATTERN.test(shortCode) ? await this.resolve(shortCode) : LINK_NOT_FOUND
 
-    const url = await this.urls.resolve(shortCode)
+    if (url === LINK_NOT_FOUND) {
+      this.metrics.increment('http_redirects_not_found_total')
+      reply.header('Cache-Control', 'private, max-age=0')
+      return { url: this.notFoundUrl, statusCode: 302 }
+    }
 
     if (url === LINK_DISABLED) {
       this.metrics.increment('http_redirects_disabled_total')
@@ -74,5 +80,14 @@ export class RedirectController {
     }
 
     return { url, statusCode: this.statusCode }
+  }
+
+  private async resolve(shortCode: string): Promise<string | typeof LINK_NOT_FOUND> {
+    try {
+      return await this.urls.resolve(shortCode)
+    } catch (error) {
+      if (error instanceof NotFoundException) return LINK_NOT_FOUND
+      throw error
+    }
   }
 }
