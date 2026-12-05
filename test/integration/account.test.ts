@@ -238,7 +238,7 @@ describe('DELETE /auth/me', () => {
       expect(await t.redis.exists(`url:${code}`, `clicks:${code}`)).toBe(0)
       expect(await t.redis.sismember('clicks:dirty', code)).toBe(0)
       const redirect = await t.app.inject({ method: 'GET', url: `/${code}`, headers: BROWSER })
-      expect(redirect.statusCode).toBe(404)
+      expect(redirect.headers.location).toBe('http://app.test/link-not-found')
     }
     expect(await t.redis.exists(`quota:create:${session.userId}`)).toBe(0)
 

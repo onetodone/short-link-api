@@ -90,16 +90,21 @@ describe('GET /:shortCode', () => {
     const first = await t.app.inject({ method: 'GET', url: '/missing1' })
     const second = await t.app.inject({ method: 'GET', url: '/missing1' })
 
-    expect(first.statusCode).toBe(404)
-    expect(second.statusCode).toBe(404)
+    for (const response of [first, second]) {
+      expect(response.statusCode).toBe(302)
+      expect(response.headers.location).toBe('http://app.test/link-not-found')
+      expect(response.headers['cache-control']).toBe('private, max-age=0')
+    }
     expect(await t.redis.get('url:missing1')).toBe('not-found')
     expect(urlQueries).toBe(1)
   })
 
   it.each(['/abc', '/has-dash', `/${'a'.repeat(33)}`])(
-    'answers 404 for the malformed path %s without a lookup',
+    'sends the malformed path %s to the link-not-found page without a lookup',
     async (path) => {
-      expect((await t.app.inject({ method: 'GET', url: path })).statusCode).toBe(404)
+      const response = await t.app.inject({ method: 'GET', url: path })
+      expect(response.statusCode).toBe(302)
+      expect(response.headers.location).toBe('http://app.test/link-not-found')
       expect(urlQueries).toBe(0)
     },
   )

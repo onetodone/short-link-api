@@ -1,7 +1,7 @@
 # Short Link API
 
 [![CI Status](https://github.com/onetodone/short-link-api/actions/workflows/ci.yml/badge.svg)](https://github.com/onetodone/short-link-api/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-2.2.1-blue.svg)](./package.json)
+[![Version](https://img.shields.io/badge/version-2.3.0-blue.svg)](./package.json)
 [![pnpm](https://img.shields.io/badge/pnpm-v12-F69220?logo=pnpm&logoColor=white)](https://pnpm.io/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 
@@ -34,7 +34,7 @@ a database write.
 ```
 POST /api/v1/urls                       GET /:shortCode
   JwtAuthGuard                            (public, @SkipThrottle)
-  ThrottlerGuard (global)                 code regex guard  -> 404 on junk
+  ThrottlerGuard (global)                 code regex guard  -> not-found on junk
   ZodValidationPipe                       UrlsService.resolve(code)
   UrlsService.create()                      1. in-process Promise dedupe map
     destination rules, quota                2. Redis GET  -> hit / negative sentinel
@@ -42,6 +42,7 @@ POST /api/v1/urls                       GET /:shortCode
     generateShortCode (async CSPRNG)
     prisma.url.create (retry on P2002)
   -> 201 { shortCode, shortUrl, ... }              -> SET EX (url | "disabled" | "not-found")
+                                          not-found: -> 302 ${APP_URL}/link-not-found
                                           disabled: -> 302 ${APP_URL}/link-disabled (no click)
                                           isHumanClick(method, headers)
                                             yes: ClicksService.increment(code)  (fire-and-forget)
@@ -120,7 +121,7 @@ endpoints (`/health`, `/health/ready`, `/metrics`).
 | `GET /api/v1/urls/:shortCode`    | Bearer access token (**owner only**) | –                                                           | `200 { shortCode, shortUrl, originalUrl, note, clicks, disabled, disabledReason, createdAt, updatedAt }` · `404` unknown **or** not owner |
 | `PATCH /api/v1/urls/:shortCode`  | Bearer access token (**owner only**) | `{ url?, note? }` (at least one)                            | `200` — same body as `GET` · `403` unconfirmed email or suspended account · `404` unknown **or** not owner · `422` destination rule or unsafe destination                                                 |
 | `DELETE /api/v1/urls/:shortCode` | Bearer access token (**owner only**) | –                                                           | `204` · `404` unknown **or** not owner                                                                          |
-| `GET /:shortCode`                | –                                    | –                                                           | `302 Location: <originalUrl>` (`301` with `REDIRECT_STATUS=301`) · disabled: `302 ${APP_URL}/link-disabled` · `404` unknown / malformed |
+| `GET /:shortCode`                | –                                    | –                                                           | `302 Location: <originalUrl>` (`301` with `REDIRECT_STATUS=301`) · disabled: `302 ${APP_URL}/link-disabled` · unknown / malformed: `302 ${APP_URL}/link-not-found` |
 | `GET /`                          | –                                    | –                                                           | `302 Location: ${APP_URL}`                                                                                      |
 | `GET /health`                    | –                                    | –                                                           | `200 { status: "ok" }` (liveness)                                                                               |
 | `GET /health/ready`              | –                                    | –                                                           | `200 { status, database, redis }` · `503` if a dependency is down                                               |
@@ -448,6 +449,7 @@ the `env` object it exports. An invalid `.env` fails fast at startup.
   | `http_redirects_total`      | successful redirects                                         |
   | `http_redirects_bot_total`  | redirects not counted as clicks (bots, prefetches, `HEAD`)   |
   | `http_redirects_disabled_total` | requests for disabled links, sent to the link-disabled page |
+  | `http_redirects_not_found_total` | requests for unknown or malformed codes, sent to the link-not-found page |
   | `clicks_flushed_total`      | buffered clicks reconciled into Postgres                     |
   | `clicks_flush_errors_total` | flush cycles that failed and were re-buffered                |
   | `safe_browsing_lookups_total` | destinations looked up in Safe Browsing                    |

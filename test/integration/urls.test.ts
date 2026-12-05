@@ -372,7 +372,9 @@ describe('DELETE /api/v1/urls/:shortCode', () => {
     expect(await t.prisma.url.count()).toBe(0)
     expect(await t.redis.exists(`clicks:${shortCode}`)).toBe(0)
     expect(await t.redis.sismember('clicks:dirty', shortCode)).toBe(0)
-    expect((await t.app.inject({ method: 'GET', url: `/${shortCode}` })).statusCode).toBe(404)
+    expect((await t.app.inject({ method: 'GET', url: `/${shortCode}` })).headers.location).toBe(
+      'http://app.test/link-not-found',
+    )
 
     await t.app.get(ClicksService).flush()
     expect(await t.prisma.url.count()).toBe(0)
